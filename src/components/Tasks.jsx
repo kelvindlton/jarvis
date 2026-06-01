@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, X, RotateCcw, Zap } from 'lucide-react';
 import FloatingChat from './FloatingChat';
+import { useTasks } from '../context/TasksContext';
 
 function AcceptModal({ task, onConfirm, onClose }) {
   return (
@@ -279,8 +280,9 @@ const PRIORITY_DOT = {
   low:    '#10b981',
 };
 
-export default function Tasks({ tasks, setTasks }) {
-  const [activeTab, setActiveTab]         = useState('all');
+export default function Tasks() {
+  const { tasks, setTasks } = useTasks();
+  const [activeTab, setActiveTab] = useState('all');
   const [acceptingTask, setAcceptingTask] = useState(null);
   const [completingTask, setCompletingTask] = useState(null);
 

@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import { useTasks } from '../context/TasksContext';
+import { useUserProfile } from '../context/UserProfileContext';
+import { isSignalRelevant } from '../utils/profileHelpers';
 import {
   Radio,
   Globe,
@@ -24,6 +27,9 @@ import {
   Check,
 } from 'lucide-react';
 import FloatingChat from './FloatingChat';
+import { useMarketNews } from '../hooks/useMarketNews';
+import { useSignals } from '../hooks/useSignals';
+import { streamChat, buildSystemPrompt, ANALYSIS_MODEL } from '../services/ai';
 
 const ALL_SIGNALS = [
   {
@@ -316,11 +322,31 @@ const SIGNAL_TASK_CATEGORY = {
   Geopolitical: 'Strategic',
 };
 
-export default function IndustrySignals({ addTask }) {
+export default function IndustrySignals() {
+  const { addTask } = useTasks();
+  const { profile, aiProfile } = useUserProfile();
+  const { news: liveNews, loading: newsLoading } = useMarketNews(10);
+  const { signals: liveSignals, loading: signalsLoading, ingesting } = useSignals(
+    profile.industry || 'default',
+    ALL_SIGNALS // static fallback while DB populates
+  );
   const [activeCategory, setActiveCategory] = useState('All');
+  const categoryInitRef = React.useRef(false);
+
+  // Once aiProfile loads, auto-select the user's top signal category
+  React.useEffect(() => {
+    if (categoryInitRef.current) return;
+    const top = aiProfile?.signalCategories?.[0];
+    if (top && CATEGORIES.includes(top)) {
+      categoryInitRef.current = true;
+      setActiveCategory(top);
+    }
+  }, [aiProfile]);
   const [selectedSignal, setSelectedSignal] = useState(null);
   const [expanded, setExpanded] = useState(false);
   const [analyzedIds, setAnalyzedIds] = useState(new Set());
+  const [aiAnalyses, setAiAnalyses]   = useState({});   // { [signalId]: string }
+  const [analyzingIds, setAnalyzingIds] = useState(new Set()); // streaming in progress
   const [sortBy, setSortBy] = useState('urgency');
   const [sortOpen, setSortOpen] = useState(false);
 
@@ -334,7 +360,14 @@ export default function IndustrySignals({ addTask }) {
 
   const handleAnalyze = (signal, e) => {
     if (e) e.stopPropagation();
+
+    // Prevent double-fire
+    if (analyzedIds.has(signal.id) || analyzingIds.has(signal.id)) return;
+
     setAnalyzedIds(prev => new Set([...prev, signal.id]));
+    setAnalyzingIds(prev => new Set([...prev, signal.id]));
+
+    // Add to task queue
     if (addTask) {
       addTask({
         id: Date.now(),
@@ -353,10 +386,41 @@ export default function IndustrySignals({ addTask }) {
         steps: [],
       });
     }
+
+    // Generate real AI recommendation
+    const systemMsg = buildSystemPrompt(profile, `Analyzing industry signal: ${signal.title}`);
+    const userMsg   = [
+      `Analyze this industry signal and give a specific, actionable recommendation:`,
+      ``,
+      `**Signal:** ${signal.title}`,
+      `**Category:** ${signal.category}  |  **Region:** ${signal.region}  |  **Impact:** ${signal.impact}`,
+      `**Details:** ${signal.description}`,
+      ``,
+      `Provide:`,
+      `1. Key insight (1 sentence — what this really means)`,
+      `2. Recommended actions (2–3 bullets — specific steps)`,
+      `3. Urgency: immediate / within 48h / this week`,
+      ``,
+      `Tailor to a ${profile.role || 'business leader'} in ${profile.industry || 'their industry'}.`,
+    ].join('\n');
+
+    setAiAnalyses(prev => ({ ...prev, [signal.id]: '' }));
+
+    streamChat(
+      [
+        { role: 'system', content: systemMsg },
+        { role: 'user',   content: userMsg   },
+      ],
+      (chunk) => setAiAnalyses(prev => ({ ...prev, [signal.id]: (prev[signal.id] ?? '') + chunk })),
+      ()      => setAnalyzingIds(prev => { const n = new Set(prev); n.delete(signal.id); return n; }),
+      undefined,
+      ANALYSIS_MODEL,
+    );
   };
 
-  const featured = ALL_SIGNALS.find((s) => s.featured);
-  const filteredSignals = ALL_SIGNALS.filter((s) => {
+  const activeSignals = liveSignals.length ? liveSignals : ALL_SIGNALS;
+  const featured = activeSignals.find((s) => s.featured);
+  const filteredSignals = activeSignals.filter((s) => {
     if (activeCategory === 'All') return true;
     return s.category === activeCategory;
   });
@@ -387,18 +451,21 @@ export default function IndustrySignals({ addTask }) {
             </span>
           </div>
           <p style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', maxWidth: '560px', lineHeight: 1.5 }}>
-            AI-analyzed signals across your tracked sectors. Updated continuously from {' '}
-            <span style={{ color: '#0284c7', fontWeight: 600 }}>28 verified sources</span>.
+            AI-analyzed signals across your tracked sectors.{' '}
+            {ingesting
+              ? <span style={{ color: '#0284c7', fontWeight: 600 }}>Fetching live signals…</span>
+              : <span>Updated from <span style={{ color: '#0284c7', fontWeight: 600 }}>live sources</span>.</span>
+            }
           </p>
         </div>
 
         {/* Stats Row */}
         <div className="animate-fade-in" style={{ display: 'flex', gap: '1rem', animationDelay: '0.05s' }}>
           {[
-            { label: 'Active Signals', value: '6', icon: <Radio size={16} color="#3b82f6" />, bg: '#eff6ff', color: '#3b82f6' },
-            { label: 'Critical', value: '3', icon: <AlertTriangle size={16} color="#ef4444" />, bg: '#fee2e2', color: '#ef4444' },
-            { label: 'Regions Covered', value: '7', icon: <Globe size={16} color="#10b981" />, bg: '#f0fdf4', color: '#10b981' },
-            { label: 'Avg Confidence', value: '88%', icon: <Activity size={16} color="#0ea5e9" />, bg: '#f0f9ff', color: '#0ea5e9' },
+            { label: 'Active Signals', value: signalsLoading ? '…' : String(activeSignals.length), icon: <Radio size={16} color="#3b82f6" />, bg: '#eff6ff', color: '#3b82f6' },
+            { label: 'Critical', value: signalsLoading ? '…' : String(activeSignals.filter(s => s.impactType === 'urgent').length), icon: <AlertTriangle size={16} color="#ef4444" />, bg: '#fee2e2', color: '#ef4444' },
+            { label: 'Regions', value: signalsLoading ? '…' : String(new Set(activeSignals.map(s => s.region)).size), icon: <Globe size={16} color="#10b981" />, bg: '#f0fdf4', color: '#10b981' },
+            { label: 'Avg Confidence', value: signalsLoading ? '…' : (activeSignals.length ? Math.round(activeSignals.reduce((a, s) => a + (s.analysis?.confidence ?? 80), 0) / activeSignals.length) + '%' : '—'), icon: <Activity size={16} color="#0ea5e9" />, bg: '#f0f9ff', color: '#0ea5e9' },
           ].map((stat) => (
             <div
               key={stat.label}
@@ -446,8 +513,12 @@ export default function IndustrySignals({ addTask }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.4rem' }}>
                       <Zap size={13} color="#0284c7" />
                       <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#0284c7', textTransform: 'uppercase', letterSpacing: '0.05em' }}>AI Recommendation</span>
+                      {analyzingIds.has(featured.id) && <span style={{ fontSize: '0.65rem', color: '#0284c7' }}>· generating…</span>}
                     </div>
-                    <p style={{ fontSize: '0.875rem', color: '#0c4a6e', margin: 0, lineHeight: 1.5 }}>{featured.aiNote}</p>
+                    <p style={{ fontSize: '0.875rem', color: '#0c4a6e', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                      {aiAnalyses[featured.id] || featured.aiNote}
+                      {analyzingIds.has(featured.id) && <span style={{ opacity: 0.5 }}>▍</span>}
+                    </p>
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
@@ -591,6 +662,11 @@ export default function IndustrySignals({ addTask }) {
                             {signal.category}
                           </span>
                           <span className={`badge ${signal.impactType}`}>{signal.impact}</span>
+                          {profile.industry && isSignalRelevant(signal.category, profile.industry) && (
+                            <span style={{ fontSize: '0.6rem', fontWeight: 800, padding: '2px 7px', borderRadius: '99px', background: '#fef9c3', color: '#854d0e', textTransform: 'uppercase', letterSpacing: '0.06em', border: '1px solid #fde68a' }}>
+                              ★ For You
+                            </span>
+                          )}
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                           {signal.trend === 'up' ? (
@@ -616,7 +692,10 @@ export default function IndustrySignals({ addTask }) {
                           }}
                         >
                           <Zap size={12} color="#0284c7" style={{ flexShrink: 0, marginTop: '2px' }} />
-                          <p style={{ fontSize: '0.8rem', color: '#0c4a6e', margin: 0, lineHeight: 1.45 }}>{signal.aiNote}</p>
+                          <p style={{ fontSize: '0.8rem', color: '#0c4a6e', margin: 0, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                            {aiAnalyses[signal.id] || signal.aiNote}
+                            {analyzingIds.has(signal.id) && <span style={{ opacity: 0.5 }}>▍</span>}
+                          </p>
                         </div>
                       )}
                     </div>
@@ -645,6 +724,78 @@ export default function IndustrySignals({ addTask }) {
           )}
         </div>
       </div>
+      {/* ── Live News Feed ─────────────────────────────────────────────────────── */}
+      <div style={{ marginTop: '2rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '1rem' }}>
+          <h3 style={{ margin: 0, fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-primary)' }}>Live News Feed</h3>
+          <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 8px', borderRadius: '99px', background: '#eff6ff', color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            Finnhub
+          </span>
+          {newsLoading && (
+            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Loading…</span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          {liveNews
+            .filter(item => activeCategory === 'All' || item.category === activeCategory)
+            .map(item => {
+              const catStyle = CATEGORY_COLORS[item.category] || { bg: '#f3f4f6', text: '#6b7280' };
+              const isForYou = profile.industry && isSignalRelevant(item.category, profile.industry);
+              return (
+                <a
+                  key={item.id}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="animate-fade-in"
+                  style={{
+                    display: 'flex', alignItems: 'flex-start', gap: '12px',
+                    padding: '0.875rem 1rem', borderRadius: '10px',
+                    background: 'white', border: '1px solid var(--border-color)',
+                    textDecoration: 'none', color: 'inherit',
+                    transition: 'box-shadow 0.15s, transform 0.15s',
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,0,0,0.08)'; e.currentTarget.style.transform = 'translateY(-1px)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                >
+                  {item.imageSrc && (
+                    <img
+                      src={item.imageSrc}
+                      alt=""
+                      style={{ width: '60px', height: '44px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0, background: '#e2e8f0' }}
+                      onError={e => { e.target.style.display = 'none'; }}
+                    />
+                  )}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '0.3rem' }}>
+                      <span style={{ fontSize: '0.6rem', fontWeight: 700, padding: '1px 6px', borderRadius: '99px', background: catStyle.bg, color: catStyle.text, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        {item.category}
+                      </span>
+                      {isForYou && (
+                        <span style={{ fontSize: '0.6rem', fontWeight: 800, padding: '1px 6px', borderRadius: '99px', background: '#fef9c3', color: '#854d0e', textTransform: 'uppercase', letterSpacing: '0.06em', border: '1px solid #fde68a' }}>
+                          ★ For You
+                        </span>
+                      )}
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.time}</span>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>· {item.source}</span>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+                      {item.title}
+                    </div>
+                  </div>
+                  <ExternalLink size={13} color="#94a3b8" style={{ flexShrink: 0, marginTop: '2px' }} />
+                </a>
+              );
+            })}
+          {!newsLoading && liveNews.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+              No live news available right now.
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Signal Detail Drawer */}
       {selectedSignal && (() => {
         const catStyle = CATEGORY_COLORS[selectedSignal.category] || { bg: '#f3f4f6', text: '#6b7280' };
@@ -688,8 +839,12 @@ export default function IndustrySignals({ addTask }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.4rem' }}>
                   <Zap size={13} color="#0284c7" />
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#0284c7', textTransform: 'uppercase', letterSpacing: '0.05em' }}>AI Recommendation</span>
+                  {analyzingIds.has(selectedSignal.id) && <span style={{ fontSize: '0.65rem', color: '#0284c7' }}>· generating…</span>}
                 </div>
-                <p style={{ fontSize: '0.875rem', color: '#0c4a6e', margin: 0, lineHeight: 1.5 }}>{selectedSignal.aiNote}</p>
+                <p style={{ fontSize: '0.875rem', color: '#0c4a6e', margin: 0, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                  {aiAnalyses[selectedSignal.id] || selectedSignal.aiNote}
+                  {analyzingIds.has(selectedSignal.id) && <span style={{ opacity: 0.5 }}>▍</span>}
+                </p>
               </div>
             )}
             <div style={{ height: '1px', background: 'var(--border-color)' }} />

@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import { usePersistedState } from '../hooks/usePersistedState';
 import {
   Bell,
   BellOff,
@@ -147,9 +149,10 @@ const PRIORITY_BADGE = {
 
 const FILTERS = ['All', 'Unread', 'Signal', 'Following', 'Task', 'Market', 'Learning'];
 
-export default function Notifications({ onNavigate }) {
-  const [notifications, setNotifications] = useState(ALL_NOTIFICATIONS);
-  const [activeFilter, setActiveFilter] = useState('All');
+export default function Notifications() {
+  const navigate = useNavigate();
+  const [notifications, setNotifications] = usePersistedState('jarvis_notifications', ALL_NOTIFICATIONS);
+  const [activeFilter, setActiveFilter] = React.useState('All');
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
@@ -324,7 +327,7 @@ export default function Notifications({ onNavigate }) {
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                       <button
-                        onClick={(e) => { e.stopPropagation(); markRead(n.id); onNavigate && onNavigate(n.page); }}
+                        onClick={(e) => { e.stopPropagation(); markRead(n.id); navigate('/' + n.page.replace(/^\//, '')); }}
                         style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', fontWeight: 600, color: '#3b82f6', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
                       >
                         {n.actionLabel} <ChevronRight size={12} />

@@ -25,11 +25,11 @@ export default function Onboarding({ onComplete }) {
   useEffect(() => {
     if (step === 6) {
       const timer = setTimeout(() => {
-        onComplete();
-      }, 5000); 
+        onComplete(formData);
+      }, 5000);
       return () => clearTimeout(timer);
     }
-  }, [step, onComplete]);
+  }, [step, onComplete, formData]);
 
   const toggleArrayItem = (field, item) => {
     setFormData(prev => ({

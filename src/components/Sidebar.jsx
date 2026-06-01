@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { useUserProfile } from '../context/UserProfileContext';
 import {
   LayoutDashboard,
   Activity as ActivityIcon,
@@ -13,20 +16,38 @@ import {
   Bell,
 } from 'lucide-react';
 
-export default function Sidebar({ currentPage, onNavigate }) {
+const NAV_ITEMS = [
+  { path: '/',                  icon: <LayoutDashboard size={18} />, label: 'Command center',  delay: '0s',    badge: '5' },
+  { path: '/market-pulse',      icon: <ActivityIcon size={18} />,    label: 'Market Pulse',    delay: '0.05s'              },
+  { path: '/industry-signals',  icon: <Radio size={18} />,           label: 'Industry signals',delay: '0.1s'               },
+  { path: '/tasks',             icon: <CheckSquare size={18} />,     label: 'Tasks',           delay: '0.15s'              },
+  { path: '/following',         icon: <Users size={18} />,           label: 'Following',       delay: '0.2s',  badge: '6' },
+  { path: '/learning',          icon: <BookOpen size={18} />,        label: 'Learning Hub',    delay: '0.25s'              },
+  { path: '/notifications',     icon: <Bell size={18} />,            label: 'Notifications',   delay: '0.3s',  badge: '4' },
+];
+
+export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user, signOut } = useAuth();
+  const { profile } = useUserProfile();
   const isExpanded = !collapsed || hovered;
 
-  const navItem = (page, icon, label, delay, badge) => {
-    const isActive = currentPage === page;
+  const displayName = profile.name || user?.user_metadata?.name || user?.email?.split('@')[0] || 'User';
+  const displayRole = profile.role ? profile.role.toUpperCase() : 'LEAD STRATEGIST';
+  const avatarUrl   = `https://i.pravatar.cc/150?u=${user?.id || 'default'}`;
+
+  const navItem = ({ path, icon, label, delay, badge }) => {
+    const isActive = location.pathname === path;
     return (
       <a
-        key={page}
-        href="#"
+        key={path}
+        href={path}
         title={!isExpanded ? label : undefined}
         className="animate-fade-in"
-        onClick={(e) => { e.preventDefault(); onNavigate(page); }}
+        onClick={(e) => { e.preventDefault(); navigate(path); }}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -95,47 +116,49 @@ export default function Sidebar({ currentPage, onNavigate }) {
 
       {/* Nav */}
       <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', flex: 1 }}>
-        {navItem('command-center', <LayoutDashboard size={18} />, 'Command center', '0s', '5')}
-        {navItem('market-pulse', <ActivityIcon size={18} />, 'Market Pulse', '0.05s')}
-        {navItem('industry-signals', <Radio size={18} />, 'Industry signals', '0.1s')}
-        {navItem('tasks', <CheckSquare size={18} />, 'Tasks', '0.15s')}
-        {navItem('following', <Users size={18} />, 'Following', '0.2s', '6')}
-        {navItem('learning', <BookOpen size={18} />, 'Learning Hub', '0.25s')}
-        {navItem('notifications', <Bell size={18} />, 'Notifications', '0.3s', '4')}
+        {NAV_ITEMS.map(navItem)}
         <div style={{ marginTop: '2rem' }}>
-          {navItem('profile', <Settings size={18} />, 'Settings', '0.25s')}
+          {navItem({ path: '/settings', icon: <Settings size={18} />, label: 'Settings', delay: '0.25s' })}
         </div>
       </nav>
 
       {/* User profile card */}
       <div
-        onClick={() => onNavigate('profile')}
+        onClick={() => navigate('/profile')}
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: isExpanded ? 'space-between' : 'center',
           padding: isExpanded ? '1rem' : '0.75rem',
-          background: currentPage === 'profile' ? '#f0f9ff' : '#f8fafc',
+          background: location.pathname === '/profile' ? '#f0f9ff' : '#f8fafc',
           borderRadius: '12px',
           marginTop: 'auto',
           overflow: 'hidden',
           cursor: 'pointer',
           transition: 'background 0.15s',
-          border: currentPage === 'profile' ? '1.5px solid #bae6fd' : '1.5px solid transparent',
+          border: location.pathname === '/profile' ? '1.5px solid #bae6fd' : '1.5px solid transparent',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: isExpanded ? '10px' : 0 }}>
           <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: '#e2e8f0', overflow: 'hidden', flexShrink: 0 }}>
-            <img src="https://i.pravatar.cc/150?img=11" alt="Kelvin Diton" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            <img src={avatarUrl} alt={displayName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           </div>
           {isExpanded && (
             <div>
-              <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#0284c7', whiteSpace: 'nowrap' }}>Kelvin Diton</div>
-              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>LEAD STRATEGIST</div>
+              <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#0284c7', whiteSpace: 'nowrap' }}>{displayName}</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>{displayRole}</div>
             </div>
           )}
         </div>
-        {isExpanded && <LogOut size={16} color="var(--text-muted)" style={{ cursor: 'pointer', flexShrink: 0 }} onClick={e => e.stopPropagation()} />}
+        {isExpanded && (
+          <LogOut
+            size={16}
+            color="var(--text-muted)"
+            style={{ cursor: 'pointer', flexShrink: 0 }}
+            onClick={e => { e.stopPropagation(); signOut(); }}
+            title="Sign out"
+          />
+        )}
       </div>
 
       {/* Collapse toggle */}

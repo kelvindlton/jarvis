@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTasks } from '../context/TasksContext';
 import {
   Users,
   Rocket,
@@ -270,7 +271,8 @@ function AddProfileModal({ onAdd, onClose }) {
 }
 
 /* ── Main Component ── */
-export default function Following({ addTask }) {
+export default function Following() {
+  const { addTask } = useTasks();
   const [profiles, setProfiles]               = useState(PROFILES);
   const [activeFilter, setActiveFilter]       = useState('All');
   const [searchValue, setSearchValue]         = useState('');

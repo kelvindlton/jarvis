@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "input=$(cat); echo \"$input\" | grep -q \"\\\"stop_hook_active\\\": *true\" && exit 0; echo \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"Before ending this turn: if you changed code, files, or project direction, update the project docs accordingly — PROJECT_MEMORY.md (Current Status / Next Tasks / Known Issues), TASKS.md (move done items), CHANGELOG.md (append what changed), HANDOFF.md (Last Session), and DECISIONS.md / ARCHITECTURE.md / PLAN.md if decisions or architecture changed. If the docs are already current or this turn made no project changes, simply confirm docs are up to date and stop.\\\"}\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

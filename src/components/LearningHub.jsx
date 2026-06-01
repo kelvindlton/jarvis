@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Play, FlaskConical, RefreshCw, ChevronRight, X, CheckCircle2, XCircle, ArrowRight } from 'lucide-react';
+import { useUserProfile } from '../context/UserProfileContext';
+import { isCourseRelevant } from '../utils/profileHelpers';
 import FloatingChat from './FloatingChat';
 
 const CATEGORY_COLORS = {
@@ -408,6 +410,7 @@ function Assessment({ onClose, onComplete }) {
 
 /* ── Main Component ── */
 export default function LearningHub() {
+  const { profile } = useUserProfile();
   const [skills, setSkills]           = useState(SKILLS);
   const [tab, setTab]                 = useState('active');
   const [showAssessment, setShowAssessment] = useState(false);
@@ -542,6 +545,11 @@ export default function LearningHub() {
                     <div style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.35 }}>{course.title}</div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{course.instructor}</div>
                     <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{course.provider} · {course.duration}</div>
+                    {profile.goals?.length > 0 && course.status === 'suggested' && isCourseRelevant(course.category, profile.goals) && (
+                      <span style={{ display: 'inline-block', marginTop: '0.25rem', fontSize: '0.6rem', fontWeight: 800, padding: '2px 7px', borderRadius: '99px', background: '#fef9c3', color: '#854d0e', textTransform: 'uppercase', letterSpacing: '0.06em', border: '1px solid #fde68a' }}>
+                        ★ Goal Match
+                      </span>
+                    )}
                     {course.aiReason && (
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4, marginTop: '0.25rem', borderLeft: `2px solid ${cc.bg}`, paddingLeft: '8px' }}>{course.aiReason}</div>
                     )}
